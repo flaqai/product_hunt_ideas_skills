@@ -1,7 +1,7 @@
 # Product Hunt Daily Skill
 
 <p align="center">
-  <strong>无需 Product Hunt API Token，通过 Codex 内置浏览器获取指定日期的完整产品榜单、产品详情、Launch Team/Hunter 与官网公开联系渠道。</strong>
+  <strong>通过官方 Product Hunt API 每日归档产品清单，或通过 Codex 内置浏览器核验榜单、团队与官网公开联系渠道。</strong>
 </p>
 
 <p align="center">
@@ -17,8 +17,8 @@
 </p>
 
 ![Languages](https://img.shields.io/badge/languages-12-00b894)
-![Browser only](https://img.shields.io/badge/acquisition-in--app_browser-6c5ce7)
-![API token](https://img.shields.io/badge/Product_Hunt_API_token-not_required-0984e3)
+![Acquisition](https://img.shields.io/badge/acquisition-API%20%2B%20in--app%20browser-6c5ce7)
+![API mode](https://img.shields.io/badge/Product_Hunt_API-v2%20optional-0984e3)
 ![License](https://img.shields.io/badge/license-MIT-blue)
 
 > [!IMPORTANT]
@@ -26,11 +26,12 @@
 
 ## 这是什么
 
-`product-hunt-daily` 是一个可复用的 Codex Skill，用于研究某一天在 Product Hunt 发布的产品。它通过内置浏览器读取官方可见页面，不要求配置 Product Hunt API Token，也不会使用第三方榜单补齐数据。
+`product-hunt-daily` 是一个可复用的 Codex Skill，用于研究某一天在 Product Hunt 发布的产品。它会自动选择采集路径：已配置 token 时优先使用 [Product Hunt API v2](https://api.producthunt.com/v2/docs)；未配置、鉴权失败、限流或 API 不可用时，自动继续使用 Codex 内置浏览器读取官方可见的 All / Featured 页面，不会因为缺少 token 直接停止，也不会使用第三方榜单补齐数据。
 
 一次完整运行可以生成：
 
-- All 与 Featured 两个官方视图的产品清单；
+- 可每天一次抓取并完成游标分页的 API 产品清单（前一天的洛杉矶日历日）；
+- All 与 Featured 两个官方可见视图的产品清单；
 - 产品名称、tagline、描述、票数、评论数、Topics 与官方 Visit URL；
 - Product Hunt 明确显示的 Launch Team、Maker、Hunter/Submitter；
 - 官网公开邮箱、联系表单、GitHub、LinkedIn、X、Discord 等职业渠道；
@@ -58,7 +59,10 @@ Product Hunt 排名不能代表长期留存、收入或产品质量，也不能�
 
 | 能力 | 处理方式 |
 |---|---|
-| 无 Token 获取榜单 | 只使用 Codex 内置浏览器和 Product Hunt 官方可见页面 |
+| 每日 API 归档 | 官方 v2 GraphQL API，需用户自行配置 bearer token；脚本按 `America/Los_Angeles` 前一天切分并翻完游标分页，token 不会写入文件 |
+| 自动降级 | 未配置 token 或 API 请求失败时，立即转入内置浏览器；缺少 token 不是任务阻断 |
+| 无 Token 网页核验 | 只使用 Codex 内置浏览器和 Product Hunt 官方可见页面 |
+| API 与网页的差异 | API 是日期窗口内创建的 posts；网页路径才可证明 All / Featured 可见位置。`dailyRank` 缺失时不推断排名 |
 | 完整列表 | 同时检查 All 与 Featured，并对 canonical Product Hunt URL 去重 |
 | 页面顺序异常 | 保存官网打印的 `displayed_rank`，另生成连续导出序号 `rank` |
 | 跨视图差异 | 默认严格校验；只有重复确认后才启用可审计的官方视图并集 |
@@ -94,11 +98,33 @@ cp -R product-hunt-daily ~/.codex/skills/product-hunt-daily
 
 “今天”始终按 Product Hunt 使用的 `America/Los_Angeles` 日历日计算，可能和你的本地日期不同。
 
+### 3. 每日 API 归档（可选）
+
+Product Hunt API v2 需要 token；将它只放在当前环境变量中。Skill 会先运行无泄露的路由检查：没有 token 时直接返回 `in_app_browser` 并继续网页采集。建议每天在洛杉矶时间过零后运行一次，采集前一天；一次运行会自动翻完 API 分页，而不是只取第一页。
+
+```bash
+python3 product-hunt-daily/scripts/select_collection_route.py --date yesterday
+```
+
+```bash
+export PRODUCT_HUNT_TOKEN='仅放在当前会话的 token'
+python3 product-hunt-daily/scripts/fetch_product_hunt_api.py \
+  --date 2026-08-24 \
+  --output product-hunt-daily/output/product-hunt-daily-2026-08-24/api-capture.json
+python3 product-hunt-daily/scripts/normalize_api_capture.py \
+  product-hunt-daily/output/product-hunt-daily-2026-08-24/api-capture.json \
+  product-hunt-daily/output/product-hunt-daily-2026-08-24/contacts.json \
+  --markdown product-hunt-daily/output/product-hunt-daily-2026-08-24/all-products.md
+```
+
+API 成功后运行 CSV、审计和来源脚本；官网 `website` 先作为候选，若要确认最终网站、网页展示排名或收集公开联系方式，再交给内置浏览器流程。API 脚本返回降级状态时不终止任务，立即执行网页流程。完整说明见 [`api-collection.md`](product-hunt-daily/references/api-collection.md)。
+
 ## 标准交付物
 
 ```text
 product-hunt-daily-YYYY-MM-DD/
-├── browser-capture.json   内置浏览器原始结构化观察
+├── browser-capture.json   内置浏览器原始结构化观察（网页路径）
+├── api-capture.json       官方 API 原始结构化结果（API 路径，不含 token）
 ├── contacts.json          规范化完整数据与嵌套证据
 ├── all-products.md        可读产品列表
 ├── contacts.csv           产品、团队与联系信息表格

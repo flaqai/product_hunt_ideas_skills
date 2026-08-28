@@ -20,7 +20,7 @@ CHANNEL_TYPES = {"contact_form", "booking", "phone", "github", "linkedin", "x", 
 SOURCE_TIERS = {"official_legal", "official_site", "official_product_store", "official_linked_profile", "product_hunt", "public_code_host", "company_registry", "credible_secondary"}
 EMAIL_RE = re.compile(r"^[^\s@]+@[^\s@]+\.[^\s@]+$")
 CSV_FIELDS = [
-    "leaderboard_date", "rank", "displayed_rank", "is_featured", "featured_rank", "displayed_featured_rank", "observed_in_all", "observed_in_featured", "recovered_from_view", "product_name", "tagline",
+    "leaderboard_date", "rank", "displayed_rank", "api_daily_rank", "is_featured", "featured_rank", "displayed_featured_rank", "observed_in_all", "observed_in_featured", "recovered_from_view", "product_name", "tagline",
     "description", "upvotes", "comments", "reviews_count", "reviews_rating", "created_at", "featured_at",
     "product_hunt_url", "product_hunt_visit_url", "official_website_url", "thumbnail", "media", "product_links",
     "topics", "company_name", "company_source_url", "maker_names", "maker_roles", "maker_profile_urls",
@@ -58,12 +58,19 @@ def validate(data: object) -> list[str]:
     }
     if not require_keys(data, roots, "root", errors):
         return errors
-    if data["collection_scope"] not in {"all", "official_view_union"}:
-        errors.append("root: collection_scope must be all or official_view_union")
-    if data["inventory_source"] != "product_hunt_in_app_browser":
-        errors.append("root: inventory_source must be product_hunt_in_app_browser")
-    if data["inventory_source_tier"] != "official_visible_webpage":
-        errors.append("root: inventory_source_tier must be official_visible_webpage")
+    source = data["inventory_source"]
+    if source == "product_hunt_in_app_browser":
+        if data["collection_scope"] not in {"all", "official_view_union"}:
+            errors.append("root: browser collection_scope must be all or official_view_union")
+        if data["inventory_source_tier"] != "official_visible_webpage":
+            errors.append("root: browser inventory_source_tier must be official_visible_webpage")
+    elif source == "product_hunt_api_v2":
+        if data["collection_scope"] != "api_posts_by_created_at":
+            errors.append("root: API collection_scope must be api_posts_by_created_at")
+        if data["inventory_source_tier"] != "official_api":
+            errors.append("root: API inventory_source_tier must be official_api")
+    else:
+        errors.append("root: inventory_source must be product_hunt_in_app_browser or product_hunt_api_v2")
     if data["schema_version"] != 2:
         errors.append("root: schema_version must be 2")
     if data["data_status"] not in {"completed", "in_progress", "partial"}:
@@ -87,9 +94,10 @@ def validate(data: object) -> list[str]:
     elif data["source_row_count"] - data["duplicate_row_count"] != count:
         errors.append("root: source rows minus duplicates must equal unique product count")
     browser_collection = data.get("browser_collection")
-    if not isinstance(browser_collection, dict):
-        errors.append("root: browser_collection evidence is required")
-    else:
+    if source == "product_hunt_in_app_browser":
+        if not isinstance(browser_collection, dict):
+            errors.append("root: browser_collection evidence is required")
+            browser_collection = {}
         required_collection = {
             "all_end_reached", "all_stable_passes", "all_final_recheck_matches", "featured_end_reached",
             "featured_stable_passes", "detail_page_count",
@@ -110,6 +118,21 @@ def validate(data: object) -> list[str]:
                 errors.append("root.browser_collection: official_view_union requires non-empty, reconciled Featured recovery evidence")
         elif absent or recovered_count:
             errors.append("root.browser_collection: All scope cannot contain Featured recovery evidence")
+    else:
+        api_collection = data.get("api_collection")
+        if not isinstance(api_collection, dict):
+            errors.append("root: api_collection evidence is required")
+        else:
+            required_api = {"endpoint", "query_kind", "posted_after", "posted_before", "page_count", "pagination_complete"}
+            require_keys(api_collection, required_api, "root.api_collection", errors)
+            if not is_http_url(api_collection.get("endpoint")):
+                errors.append("root.api_collection: endpoint must be HTTP(S)")
+            if api_collection.get("query_kind") != "posts_by_created_at":
+                errors.append("root.api_collection: query_kind must be posts_by_created_at")
+            if not isinstance(api_collection.get("page_count"), int) or api_collection.get("page_count", 0) < 1:
+                errors.append("root.api_collection: page_count must be a positive integer")
+            if api_collection.get("pagination_complete") is not True:
+                errors.append("root.api_collection: pagination_complete must be true before export or audit")
 
     product_keys = {
         "rank", "displayed_rank", "product_hunt_id", "slug", "is_featured", "featured_rank", "displayed_featured_rank", "observed_in_all", "observed_in_featured", "recovered_from_view", "product_name", "tagline", "description",
@@ -171,7 +194,7 @@ def validate(data: object) -> list[str]:
             errors.append(f"{label}: recovered_from_view must be empty or featured")
         if product["recovered_from_view"] == "featured" and (product["observed_in_all"] or not product["observed_in_featured"]):
             errors.append(f"{label}: featured recovery requires observed_in_all=false and observed_in_featured=true")
-        if not product["observed_in_all"] and data["collection_scope"] != "official_view_union":
+        if source == "product_hunt_in_app_browser" and not product["observed_in_all"] and data["collection_scope"] != "official_view_union":
             errors.append(f"{label}: products absent from All require collection_scope official_view_union")
         if product["contact_status"] not in CONTACT_STATUSES:
             errors.append(f"{label}: invalid contact_status")
@@ -276,6 +299,7 @@ def export_rows(data: dict) -> list[dict[str, object]]:
         company = product["company"]
         common = {
             "leaderboard_date": data["leaderboard_date"], "rank": product["rank"], "displayed_rank": product["displayed_rank"],
+            "api_daily_rank": product.get("api_daily_rank", "") if product.get("api_daily_rank") is not None else "",
             "is_featured": product["is_featured"], "featured_rank": product["featured_rank"] or "",
             "displayed_featured_rank": product["displayed_featured_rank"] or "",
             "observed_in_all": product["observed_in_all"], "observed_in_featured": product["observed_in_featured"],

@@ -1,6 +1,6 @@
 # Product Hunt Daily Skill
 
-<p align="center"><strong>Collect a dated Product Hunt inventory, product details, launch teams, and publicly listed professional contact routes through the Codex in-app browser—without a Product Hunt API token.</strong></p>
+<p align="center"><strong>Archive daily Product Hunt posts through the official API, or verify visible rankings, teams, and public contact routes through the Codex in-app browser.</strong></p>
 
 <p align="center">
   <a href="README.md">简体中文</a> · <strong>English</strong> ·
@@ -11,17 +11,18 @@
 </p>
 
 ![Languages](https://img.shields.io/badge/languages-12-00b894)
-![Browser only](https://img.shields.io/badge/acquisition-in--app_browser-6c5ce7)
-![API token](https://img.shields.io/badge/Product_Hunt_API_token-not_required-0984e3)
+![Acquisition](https://img.shields.io/badge/acquisition-API%20%2B%20in--app%20browser-6c5ce7)
+![API mode](https://img.shields.io/badge/Product_Hunt_API-v2%20optional-0984e3)
 ![License](https://img.shields.io/badge/license-MIT-blue)
 
 ## What this project does
 
-`product-hunt-daily` is a reusable Codex Skill for researching products launched on a specific Product Hunt day. It reads visible official pages in the in-app browser and does not require an API token or use a third-party leaderboard to fill gaps.
+`product-hunt-daily` is a reusable Codex Skill for researching products launched on a specific Product Hunt day. It automatically prefers the official [Product Hunt API v2](https://api.producthunt.com/v2/docs) when a token is configured, then continues through visible All / Featured pages in the Codex in-app browser when the token is absent, rejected, rate-limited, or the API is unavailable. A missing token no longer stops the task, and third-party leaderboards are never used to fill gaps.
 
 A complete run can collect:
 
-- official All and Featured inventories;
+- a paginated, once-daily API inventory for the previous Los Angeles calendar day;
+- official visible All and Featured inventories;
 - names, taglines, descriptions, votes, comments, topics, and Visit URLs;
 - explicitly displayed Launch Team, Makers, and Hunter/Submitter roles;
 - public business email, contact forms, GitHub, LinkedIn, X, Discord, and other professional channels;
@@ -48,6 +49,22 @@ Use the product-hunt-daily Skill and the in-app browser to collect today's compl
 ```
 
 “Today” is resolved in Product Hunt's `America/Los_Angeles` calendar, which may differ from your local date.
+
+### Optional daily API archive
+
+Product Hunt API v2 requires a bearer token. The Skill performs a credential-safe route check first; if no token is configured it selects `in_app_browser` and continues. Keep a token only in the current environment, run once after the Los Angeles day closes, and let the script follow every cursor page:
+
+```bash
+python3 product-hunt-daily/scripts/select_collection_route.py --date yesterday
+```
+
+```bash
+export PRODUCT_HUNT_TOKEN='token-for-this-session-only'
+python3 product-hunt-daily/scripts/fetch_product_hunt_api.py --date 2026-08-24 --output product-hunt-daily/output/product-hunt-daily-2026-08-24/api-capture.json
+python3 product-hunt-daily/scripts/normalize_api_capture.py product-hunt-daily/output/product-hunt-daily-2026-08-24/api-capture.json product-hunt-daily/output/product-hunt-daily-2026-08-24/contacts.json --markdown product-hunt-daily/output/product-hunt-daily-2026-08-24/all-products.md
+```
+
+The API `website` field is an official website candidate, not proof of a final browser-resolved destination. Use the in-app-browser workflow for rendered leaderboard evidence and public-contact enrichment. An API fallback status continues that browser workflow instead of ending the task. See [API collection instructions](product-hunt-daily/references/api-collection.md).
 
 ## Data integrity
 

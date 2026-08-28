@@ -51,6 +51,30 @@ The canonical UTF-8 JSON uses `schema_version: 2` and contains:
 
 `collection_scope` is normally `all`. It becomes `official_view_union` only when two verified official passes show a numbered Featured product missing from All; the canonical inventory then preserves the union and its per-product observation evidence. `displayed_rank` and `displayed_featured_rank` must each be unique positive values in their view; gaps are evidence, not a reason to renumber the source.
 
+### API-root variant
+
+For an official API v2 run, use `inventory_source: "product_hunt_api_v2"`, `inventory_source_tier: "official_api"`, and `collection_scope: "api_posts_by_created_at"` instead of `browser_collection`:
+
+```json
+{
+  "inventory_source": "product_hunt_api_v2",
+  "inventory_source_tier": "official_api",
+  "collection_scope": "api_posts_by_created_at",
+  "sort_order": "api_created_at_ascending",
+  "api_collection": {
+    "endpoint": "https://api.producthunt.com/v2/api/graphql",
+    "query_kind": "posts_by_created_at",
+    "posted_after": "2026-08-13T00:00:00-07:00",
+    "posted_before": "2026-08-14T00:00:00-07:00",
+    "page_count": 2,
+    "pagination_complete": true,
+    "total_count_reported": 87
+  }
+}
+```
+
+API `rank` / `displayed_rank` are a stable chronological export sequence, not a visible leaderboard position. Preserve `api_daily_rank` when supplied by the API, but do not manufacture it. An API product can use the same product fields below; it starts with contact enrichment `not_started` until the official website is checked in the browser.
+
 ## Product fields
 
 Each product contains inventory facts and an independent enrichment state:

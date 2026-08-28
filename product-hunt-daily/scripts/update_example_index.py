@@ -20,18 +20,11 @@ END_MARKER = "<!-- examples-table:end -->"
 def collect(examples_dir: Path) -> tuple[list[dict], list[str]]:
     entries: list[dict] = []
     errors: list[str] = []
-    required_files = {
-        "README.md", "all-products.md", "contacts.json", "contacts.csv",
-        "contact-audit.md", "sources.md", "browser-capture.json",
-    }
+    base_required_files = {"README.md", "all-products.md", "contacts.json", "contacts.csv", "contact-audit.md", "sources.md"}
     for directory in sorted(examples_dir.iterdir(), reverse=True):
         if not directory.is_dir() or not DATE_RE.fullmatch(directory.name):
             continue
         canonical = directory / "contacts.json"
-        missing_files = sorted(name for name in required_files if not (directory / name).is_file())
-        if missing_files:
-            errors.append(f"{directory.name}: missing required artifacts: {', '.join(missing_files)}")
-            continue
         try:
             data = json.loads(canonical.read_text(encoding="utf-8"))
         except (OSError, json.JSONDecodeError) as exc:
@@ -44,14 +37,20 @@ def collect(examples_dir: Path) -> tuple[list[dict], list[str]]:
         if data.get("leaderboard_date") != directory.name:
             errors.append(f"{directory.name}: leaderboard_date does not match directory name")
             continue
+        raw_capture = "browser-capture.json" if data["inventory_source"] == "product_hunt_in_app_browser" else "api-capture.json"
+        missing_files = sorted(name for name in (base_required_files | {raw_capture}) if not (directory / name).is_file())
+        if missing_files:
+            errors.append(f"{directory.name}: missing required artifacts: {', '.join(missing_files)}")
+            continue
         products = data["products"]
+        detail_pages_checked = data.get("browser_collection", {}).get("detail_page_count", 0)
         entries.append({
             "date": directory.name,
             "status": data["data_status"],
             "product_count": len(products),
             "featured_count": data["extracted_featured_count"],
             "collection_scope": data["collection_scope"],
-            "detail_pages_checked": data["browser_collection"]["detail_page_count"],
+            "detail_pages_checked": detail_pages_checked,
             "contact_checks": sum(item["enrichment_status"] != "not_started" for item in products),
             "public_email_products": sum(bool(item["emails"]) for item in products),
             "path": f"{directory.name}/",
